@@ -8,3 +8,4 @@ seaborn>=0.13
 scikit-learn>=1.4
 statsmodels>=0.14
 jupyter>=1.0
+pytest>=8.0

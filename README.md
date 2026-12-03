@@ -34,6 +34,7 @@ Data files are **not committed** to git. See [data/README.md](data/README.md).
 ├── docs/               # presentation and project concept
 ├── notebooks/          # exploration and analysis notebooks
 ├── reports/figures/    # exported plots
+├── tests/              # pytest unit tests on synthetic data
 └── src/
     ├── data/           # fetching and cleaning
     ├── features/       # style features (braking, throttle, cornering, ...)
@@ -48,10 +49,22 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+## Pipeline
+
+```bash
+python -m src.data.fetch_jolpica          # raw data (see data/README.md)
+python -m src.data.fetch_tracinginsights
+python -m src.data.clean_jolpica          # tidy results, qualifying, drivers
+python -m src.data.clean_laps             # lap table per season + clean-lap filter
+python -m src.data.teammate_pairs         # teammate pairs per race + inclusion rules
+python -m src.features.corner_style --season 2026   # braking, corner speed, throttle per corner (telemetry)
+python -m pytest tests                    # unit tests
+```
+
 ## Status
 
 - [x] Topic and data presentation (13 Nov 2026)
 - [x] Data fetching (Dec 2026; Abu Dhabi 2026 to add after 6 Dec)
-- [ ] Cleaning and teammate pairing
+- [x] Cleaning and teammate pairing (Dec 2026; tested on a 2023 sample, full run pending)
 - [ ] Style feature extraction
 - [ ] Modelling and evaluation

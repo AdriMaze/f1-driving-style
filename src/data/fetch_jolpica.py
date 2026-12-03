@@ -6,6 +6,7 @@ Published limits for anonymous use: 4 requests/second and 500 requests/hour.
 Output (raw API pages, unchanged):
     data/raw/jolpica/<season>/<endpoint>/page_<offset>.json
     data/raw/jolpica/<season>/pitstops/round_<rr>_page_<offset>.json
+    data/raw/jolpica/driver_seasons/<driverId>/page_<offset>.json   (career seasons, for rookies)
 
 Usage:
     python -m src.data.fetch_jolpica [--seasons 2018 2019 ...]
@@ -79,6 +80,13 @@ def fetch_season(season: int) -> None:
         n_stops += fetch_paginated(f"{BASE_URL}/{season}/{rnd}/pitstops.json",
                                    season_dir / "pitstops", prefix=f"round_{rnd:02d}_page")
     logger.info("%d %-21s %5d records over %d rounds", season, "pitstops", n_stops, len(rounds))
+
+    # every season each driver raced in, including before 2018: needed to flag rookies
+    drivers = json.loads((season_dir / "drivers" / "page_00000.json").read_text())
+    for drv in drivers["MRData"]["DriverTable"]["Drivers"]:
+        driver_id = drv["driverId"]
+        fetch_paginated(f"{BASE_URL}/drivers/{driver_id}/seasons.json",
+                        OUT_DIR / "driver_seasons" / driver_id, refresh=running)
 
 
 def main() -> None:
