@@ -23,4 +23,15 @@ data/
 
 ## Fetching
 
-Not written yet. We'll build it step by step, one source at a time.
+The algorithm and every step are explained in [fetching_pipeline.pdf](fetching_pipeline.pdf).
+
+```bash
+.venv/bin/python -m src.data.fetch_jolpica            # ~10 min
+.venv/bin/python -m src.data.fetch_openf1             # ~1 hour
+.venv/bin/python -m src.data.fetch_tracinginsights    # ~2 hours, 6-8 GB
+.venv/bin/python -m src.data.coverage_report          # what was fetched, and the gaps
+```
+
+Re-running a fetcher only downloads what is missing.
+
+**Note:** lap times and telemetry come from [TracingInsights](https://github.com/TracingInsights), not FastF1 directly. Since 2026, FastF1 downloads require an F1 TV subscription; TracingInsights publishes the same FastF1 data without one.

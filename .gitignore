@@ -11,8 +11,13 @@ data/**/*
 !data/**/
 !data/**/.gitkeep
 !data/README.md
+!data/fetching_pipeline.tex
+!data/fetching_pipeline.pdf
 
 # OS / editors
 .DS_Store
 .vscode/
 .idea/
+
+# Temporary git clones made by the TracingInsights fetcher
+data/raw/tracinginsights/_work/

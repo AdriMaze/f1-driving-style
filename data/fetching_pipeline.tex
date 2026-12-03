@@ -1,0 +1,391 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{fancyvrb}
+\usepackage{needspace}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{f1red}{HTML}{C42B1E}
+\definecolor{ink}{HTML}{1B1D21}
+\definecolor{greytext}{HTML}{5A5F66}
+
+\color{ink}
+\renewcommand{\arraystretch}{1.3}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlist[itemize]{label={\color{f1red}\textbullet}}
+
+\titleformat{\section}{\needspace{10\baselineskip}\Large\bfseries\color{ink}}{\color{f1red}\thesection}{0.6em}{}[\vspace{-8pt}{\color{f1red}\rule{2cm}{1.4pt}}]
+\titlespacing*{\section}{0pt}{16pt}{8pt}
+\titleformat{\subsection}{\needspace{6\baselineskip}\large\bfseries\color{f1red}}{\thesubsection}{0.6em}{}
+
+% all algorithms and file layouts are shown verbatim
+\fvset{fontsize=\small, frame=leftline, framerule=1.4pt, rulecolor=\color{f1red}, xleftmargin=4mm, framesep=3mm}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[R]{\color{greytext}\footnotesize\thepage}
+\fancyfoot[L]{\color{greytext}\footnotesize Driving Style and Driver Performance in F1 --- Data fetching}
+
+\begin{document}
+
+\thispagestyle{empty}
+{\color{f1red}\rule{2.5cm}{3pt}}\par\vspace{4mm}
+{\huge\bfseries Data fetching pipeline\par}
+\vspace{3mm}
+{\large\color{greytext}Algorithm and steps\par}
+\vspace{4mm}
+{\large Gustave Baresch \quad Adriel Mazère\par}
+{\color{greytext}December 2026 --- companion to \texttt{docs/project\_concept.pdf}\par}
+\vspace{6mm}
+
+\noindent\colorbox{f1red!8}{\parbox{\dimexpr\textwidth-2\fboxsep}{\vspace{2mm}
+\textbf{Summary.} Three fetchers download everything the research design needs for seasons 2018--2026 into \texttt{data/raw/}: lap times and per-lap telemetry from \textbf{TracingInsights}, results and pit stops from \textbf{Jolpica-F1}, and race control and lap data from \textbf{OpenF1}. Each fetcher is polite (rate-limited), robust (retries), resumable (never downloads twice) and safe (atomic writes, disk guard). One command per source rebuilds the whole raw data set.\vspace{2mm}}}
+
+%============================================================
+\section{What we fetch and why}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l l Y l@{}}
+\toprule
+\textbf{Source} & \textbf{Seasons} & \textbf{Content} & \textbf{Used for} \\
+\midrule
+TracingInsights & 2018--2026 & Lap times, tyres, stints, pit in/out, track status, weather per lap; per-lap telemetry (speed, throttle, brake, gear, RPM, DRS, distance, position, gap to car ahead); corners; race control & Outcome (1)--(2), style features, clean-lap filter \\
+Jolpica-F1 & 2018--2026 & Calendar, results (grid, finish, status, points), qualifying, sprints, pit stops, standings, drivers, teams, circuits & Teammate pairs, racecraft, points gap, DNF reasons \\
+OpenF1 & 2023--2026 & Race control (all sessions); drivers, laps, stints, pit stops, weather (races and qualifying) & Penalties (aggression), cross-check of laps \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Why TracingInsights instead of FastF1}
+FastF1 is a Python package: it holds no data itself and downloads each session from the Formula~1 live-timing server. Since 2026 that server answers \texttt{HTTP 401 Unauthorized} unless the request carries an \textbf{F1 TV subscription} token. We confirmed this with FastF1 3.10.0, which reports that all timing, telemetry, weather and race control streams failed to load without credentials.
+
+TracingInsights publishes the same live-timing data, already extracted \emph{with FastF1}, in one public GitHub repository per season. The content is therefore identical in origin and needs no account. The cost is size: each repository holds 15--21\,GB (telemetry as JSON and team-radio audio), which drives the design of the fetcher in Section~\ref{sec:ti}. FastF1 can still be added later with an F1 TV login, for example to obtain practice telemetry.
+
+\subsection{Scope decisions}
+\begin{itemize}
+  \item \textbf{Telemetry} for Race, Qualifying, Sprint and Sprint Qualifying, the sessions the design uses (outcome in races, style inputs in qualifying for RQ3).
+  \item \textbf{Practice sessions}: lap times only, no telemetry (saves about half of the volume).
+  \item \textbf{Pre-season testing}: skipped (no race, no teammate comparison).
+  \item \textbf{Team radio audio}: never downloaded.
+\end{itemize}
+
+%============================================================
+\section{Shared principles}
+All fetchers rely on \texttt{src/data/common.py}.
+
+\subsection{Rate limiting}
+A sliding-window limiter enforces both a minimum gap between two requests and a maximum number of requests per window, each set below the API's published limit:
+\begin{Verbatim}
+limiter.wait():
+    drop timestamps older than `window` seconds
+    if  number of timestamps >= max_calls:
+        sleep until the oldest timestamp leaves the window
+    if  time since last request < min_interval:
+        sleep for the difference
+    record current time
+\end{Verbatim}
+
+\begin{center}
+\small
+\begin{tabular}{@{}l l l l@{}}
+\toprule
+\textbf{API} & \textbf{Published limit} & \textbf{Our setting} & \textbf{Requests (approx.)} \\
+\midrule
+Jolpica-F1 & 4/s and 500/hour & $\geq 1$\,s apart, $\leq 450$/hour & 420 \\
+OpenF1 & 3/s and 30/minute & $\geq 0.4$\,s apart, $\leq 25$/minute & 1\,600 \\
+GitHub (git) & --- & one clone at a time & 2 per weekend \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Retries with exponential back-off}
+\begin{Verbatim}
+get_json(url):
+    delay = 5 s
+    repeat up to 6 times:
+        limiter.wait()
+        send GET request
+        if status 200:                 return parsed JSON
+        if status 404 and allowed:     return "no data"
+        if status 429 or 5xx or network error:
+            wait Retry-After header if given, else `delay`
+            delay = min(2 * delay, 600 s)
+        else:                          raise error (4xx = bug, do not retry)
+    raise error "giving up"
+\end{Verbatim}
+During testing Jolpica answered \texttt{429 Too Many Requests} three times on bursts; each time the fetcher waited the requested time and continued.
+
+\subsection{Resumability and atomic writes}
+\begin{itemize}
+  \item Every output file has a fixed, predictable name. \textbf{If it exists, it is not fetched again}, so any fetcher can be stopped and restarted, or re-run later to add new races.
+  \item Files are written to \texttt{<name>.tmp} and renamed only when complete. A crash can never leave a half-written file that would later be mistaken for a complete one.
+  \item TracingInsights weekends are marked complete by a \texttt{\_DONE.json} file written last.
+\end{itemize}
+
+\subsection{Disk guard}
+Before each weekend the TracingInsights fetcher checks free disk space and stops cleanly below 4\,GB.
+
+%============================================================
+\section{TracingInsights fetcher}\label{sec:ti}
+\texttt{src/data/fetch\_tracinginsights.py}
+
+\subsection{Problem}
+A full clone of nine seasons would need about 170\,GB. We need about 5\% of the files, and we want them as compact tables.
+
+\subsection{Algorithm}
+\begin{Verbatim}
+for season in 2018 .. 2026:
+    repo   = shallow_clone(season)          # tree only, no file contents (~2 MB, 2 s)
+    events = { event: sessions  for each top-level folder that contains "Race" }
+                                            # names read raw (git ls-tree -z)
+    delete repo
+
+    for (event, sessions) in events:
+        out = data/raw/tracinginsights/<season>/<event_slug>
+        if out/_DONE.json exists:  continue        # already fetched
+        check_disk()
+
+        repo = shallow_clone(season)
+        patterns = []
+        for folder in sessions:
+            code = session_code(folder, season)    # "Race" -> R, ...
+            patterns += [ /<event>/<folder>/*.json,              # session files
+                          /<event>/<folder>/*/laptimes.json ]    # per driver
+            if code in {R, Q, S, SQ}:
+                patterns += [ /<event>/<folder>/*/*_tel.json ]   # per lap telemetry
+        git sparse-checkout set --no-cone patterns
+        git checkout HEAD                          # downloads ONLY matching files
+
+        for folder in sessions:
+            convert_session(repo/<event>/<folder>, out/<code>)
+        if no session converted:  error, weekend retried on next run
+        write out/_DONE.json  (row counts, issues, duration)
+        delete repo                                # disk use: one weekend at a time
+\end{Verbatim}
+
+The shallow clone uses \verb|git clone --filter=blob:none --no-checkout --depth 1 --sparse|: git downloads the directory structure of the latest commit only, and file contents (blobs) are fetched on demand at checkout, only for paths matching the sparse patterns.
+
+\subsection{Session names}
+TracingInsights keeps the official session names, which changed over time. They are mapped to fixed codes:
+\begin{Verbatim}
+Practice 1 / 2 / 3      -> FP1 / FP2 / FP3
+Qualifying              -> Q
+Race                    -> R
+Sprint                  -> S
+Sprint Shootout (2023)  -> SQ
+Sprint Qualifying       -> S   in 2021  (it was the sprint RACE that year)
+                        -> skipped in 2022 (a copy of "Sprint": no sprint
+                                            qualifying existed that year)
+                        -> SQ  from 2024 (sprint qualifying)
+\end{Verbatim}
+
+\subsection{Conversion to Parquet}
+\begin{Verbatim}
+convert_session(src, dest):
+    copy every session-level *.json to dest unchanged
+    for each driver folder:
+        laps  += table(laptimes.json) + column driver_folder
+        if telemetry session:
+            for each <lap>_tel.json:
+                tel += table(file["tel"]) + columns driver_folder, lap
+    table(file): if lists have unequal lengths, keep the columns with the
+                 most common length, record the others as an "issue"
+    in every value: the text "None" -> real null
+    telemetry: drop derived columns (acc_x, acc_y, acc_z, rel_distance)
+               float64 -> float32, integers -> smallest integer type
+    write dest/laps.parquet and dest/telemetry.parquet  (zstd compression)
+\end{Verbatim}
+\begin{itemize}
+  \item \textbf{``None'' as text.} The source stores missing values as the string \texttt{"None"} inside numeric columns, as noted in the presentation. Converting them to real nulls is the only change made to values.
+  \item \textbf{Derived columns dropped.} The three accelerations are computed by TracingInsights (smoothed gradients, outlier clipping), not measured, and \texttt{rel\_distance} is distance divided by lap length. All four can be recomputed from the raw columns; keeping them would double the size.
+  \item \textbf{32-bit floats.} The largest rounding errors measured are $7.6\times10^{-6}$\,s on time and $0.5$\,mm on position, far below the sensor resolution (about 10\,m between samples at 300\,km/h).
+  \item \textbf{Mixed-type columns} (e.g.\ numbers and text in the same column) are stored as text, so nothing is lost.
+\end{itemize}
+
+\subsection{Measured cost}
+On the 2023 Austrian Grand Prix (a sprint weekend with five sessions): 28\,s, 3\,170 laps, 1.8 million telemetry samples. Size went from 122\,MB (plain conversion) to 54\,MB (after the steps above); the race telemetry alone from 54\,MB to 22\,MB. The full run is reported in Section~\ref{sec:results}.
+
+%============================================================
+\section{Jolpica-F1 fetcher}
+\texttt{src/data/fetch\_jolpica.py}. Jolpica is the maintained successor of the Ergast API, with the same URLs and JSON format. Results are paginated (at most 100 records per page).
+
+\begin{Verbatim}
+for season in 2018 .. 2026:
+    for endpoint in [races, results, qualifying, sprint*, drivers, constructors,
+                     circuits, driverstandings, constructorstandings]:
+        fetch_paginated(/<season>/<endpoint>.json)        # * sprint from 2021
+    rounds = round numbers from the "races" pages, already raced only
+    for round in rounds:
+        fetch_paginated(/<season>/<round>/pitstops.json)  # only served per round
+
+fetch_paginated(url):
+    offset = 0
+    repeat:
+        page = saved file if it exists, else GET url?limit=100&offset=<offset>
+        save page unchanged
+        total   = page.MRData.total
+        offset += 100
+    until offset >= total
+\end{Verbatim}
+For the running season, season-level pages are always downloaded again, since results grow after each race. Pages are stored exactly as returned. A race can be split across two pages; pages are merged in the cleaning step.
+
+%============================================================
+\section{OpenF1 fetcher}
+\texttt{src/data/fetch\_openf1.py}. OpenF1 starts in 2023. It answers \texttt{404} when a query has no rows, which is stored as an empty list rather than treated as an error.
+
+\begin{Verbatim}
+for year in 2023 .. 2026:
+    meetings = GET /meetings?year=<year>
+    sessions = GET /sessions?year=<year>
+    for session in sessions:
+        skip if cancelled or pre-season testing
+        skip if not finished yet (date_end in the future)
+        endpoints = [race_control]                     # penalties: any session
+        if session_type in {Race, Qualifying}:         # includes sprint formats
+            endpoints += [drivers, laps, stints, pit, weather]
+        for endpoint in endpoints:
+            GET /<endpoint>?session_key=<key>   (404 -> empty list)
+            save unchanged
+\end{Verbatim}
+Car telemetry (\texttt{car\_data}) is not fetched: TracingInsights already provides it for all seasons. It can be sampled later for the resolution check of assumption A5.
+
+%============================================================
+\section{Output layout}
+\begin{Verbatim}
+data/raw/
+  tracinginsights/
+    fetch.log
+    <season>/<event_slug>/
+      _DONE.json                      completion marker + row counts
+      <SESSION>/                      FP1 FP2 FP3 Q R S SQ
+        laps.parquet                  one row per driver-lap
+        telemetry.parquet             one row per sample (Q, R, S, SQ only)
+        corners.json rcm.json weather.json drivers.json session_info.json ...
+  jolpica/
+    fetch.log
+    <season>/<endpoint>/page_<offset>.json
+    <season>/pitstops/round_<rr>_page_<offset>.json
+  openf1/
+    fetch.log
+    <year>/meetings.json  <year>/sessions.json
+    <year>/<session_key>_<meeting>_<session>/<endpoint>.json
+\end{Verbatim}
+Raw data is never edited by hand and is not committed to git; this document, the code and the logs are enough to rebuild it.
+
+%============================================================
+\section{How to run}
+\begin{Verbatim}
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+.venv/bin/python -m src.data.fetch_jolpica            # ~15 min
+.venv/bin/python -m src.data.fetch_openf1             # ~1 hour
+.venv/bin/python -m src.data.fetch_tracinginsights    # ~1 hour, 6.7 GB
+.venv/bin/python -m src.data.coverage_report          # coverage + gaps
+
+# options: a subset of seasons or events
+.venv/bin/python -m src.data.fetch_tracinginsights --seasons 2023 \
+        --events "Austrian Grand Prix"
+\end{Verbatim}
+The three fetchers use different servers and can run at the same time. Re-running a fetcher only downloads what is missing, for example the last races of a season.
+
+
+%============================================================
+\section{Results of the fetch}\label{sec:results}
+Run on 3 December 2026, the three fetchers in parallel, about one hour in total.
+
+\subsection{TracingInsights}
+\begin{center}
+\small
+\begin{tabular}{@{}l r r r r r@{}}
+\toprule
+\textbf{Season} & \textbf{Weekends} & \textbf{Race laps} & \textbf{Laps with telemetry} & \textbf{Samples (M)} & \textbf{Size} \\
+\midrule
+2018 & 21 & 22\,342 & 27\,389 & 22.9 & 608\,MB \\
+2019 & 21 & 23\,676 & 29\,758 & 25.1 & 665\,MB \\
+2020 & 17 & 18\,436 & 23\,645 & 22.9 & 592\,MB \\
+2021 & 22 & 23\,758 & 31\,800 & 30.6 & 795\,MB \\
+2022 & 22 & 23\,577 & 31\,854 & 27.3 & 743\,MB \\
+2023 & 22 & 24\,422 & 35\,473 & 31.3 & 845\,MB \\
+2024 & 24 & 26\,606 & 37\,959 & 32.6 & 885\,MB \\
+2025 & 24 & 26\,692 & 37\,666 & 32.3 & 884\,MB \\
+2026 & 22 & 25\,758 & 37\,142 & 32.4 & 845\,MB \\
+\midrule
+\textbf{Total} & \textbf{195} & \textbf{215\,267} & \textbf{292\,686} & \textbf{257.4} & \textbf{6.7\,GB} \\
+\bottomrule
+\end{tabular}
+\end{center}
+``Laps with telemetry'' counts Race, Qualifying, Sprint and Sprint Qualifying. The number of weekends matches the Jolpica calendar for every season (2026: 22 of 23, Abu Dhabi still to run).
+
+\textbf{Telemetry coverage}, share of laps that have a telemetry file:
+\begin{center}
+\small
+\begin{tabular}{@{}l c c c c@{}}
+\toprule
+\textbf{Season} & \textbf{Q} & \textbf{R} & \textbf{S} & \textbf{SQ} \\
+\midrule
+2018 & 99.9\% & 95.2\% & -- & -- \\
+2019--2020 & 99.9\% & 100\% & -- & -- \\
+2021--2022 & 99.8--99.9\% & 100\% & 100\% & -- \\
+2023 & 99.9\% & 100\% & 100\% & 99.1\% \\
+2024--2026 & 99.9--100\% & 100\% & 99.9--100\% & 99.9--100\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{One real gap:} the \textbf{2018 Bahrain Grand Prix race} has lap times but no telemetry in the source repository (checked directly on GitHub). It is the cause of the 95.2\% in 2018. That race can be used for lap-based quantities (pace, tyre care, consistency) but not for telemetry features.
+
+\subsection{Jolpica-F1 and OpenF1}
+\begin{itemize}
+  \item \textbf{Jolpica:} all nine seasons, 349 pages, 6.4\,MB. For 2026, 22 of 23 rounds have results (484 results = 22 races $\times$ 22 drivers, 11 teams). The API answered \texttt{429} 34 times; every request succeeded after waiting.
+  \item \textbf{OpenF1:} 2023--2026, 460 sessions (Abu Dhabi 2026 not run yet), 97\,MB, no rate-limit warning. Race control: 27\,023 messages over all sessions. Races and qualifying (232 sessions): 147\,641 laps, plus drivers, stints, pit stops and weather. 2026 has almost twice as many race-control messages per season (10\,173) as earlier years, a first sign of the new rules (energy management, active aero) to keep in mind.
+\end{itemize}
+
+\subsection{Problems found and fixed during the run}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} Y Y@{}}
+\toprule
+\textbf{Problem} & \textbf{Cause} & \textbf{Fix} \\
+\midrule
+São Paulo GP missing in 2021--2026 & Git escapes non-ASCII folder names (\verb|"S\303\243o Paulo"|), so no file matched & Read names raw with \verb|git ls-tree -z|; ASCII slugs (\texttt{sao\_paulo\_grand\_prix}); a weekend with no session is never marked done \\
+13 weekends failed (2019, 2026) & In 18 of 293\,000 telemetry files, two fields have fewer values than the others (very short laps) & Keep the columns of the most common length and record the others. The dropped fields were only \texttt{acc\_y} and \texttt{acc\_z}, which are discarded anyway \\
+2022 ``SQ'' with race-length laps & In 2022 the folder ``Sprint Qualifying'' is an exact copy of ``Sprint'' (verified lap by lap) & Skipped for 2022; the three duplicates were removed \\
+Abu Dhabi 2026 saved empty & Its sessions are listed before they take place; an empty answer saved now would never be fetched again & Sessions and rounds not finished yet are skipped; the running season's index pages are re-downloaded on every run \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each fix was followed by a re-run, which only fetched the affected weekends.
+
+\subsection{Naming differences to resolve in cleaning}
+Event names differ slightly between sources, for example in 2026 Jolpica's ``Brazilian Grand Prix'' is TracingInsights' ``São Paulo Grand Prix'', and the 2026 Bahrain round is named ``Bahrain Grand Prix in Malaysia'' in Jolpica. Events will be matched on date and circuit, not on name.
+
+%============================================================
+\section{Known limits}
+\begin{itemize}
+  \item \textbf{Season 2026 is not finished} at the time of fetching (the last race is on 6 December 2026). Re-running the three fetchers afterwards adds it.
+  \item \textbf{TracingInsights is a third-party extraction.} Values come from FastF1, but we depend on its scripts. The OpenF1 lap cross-check (2023+) and the comparison with Jolpica results guard against extraction errors.
+  \item \textbf{No practice telemetry.} RQ3 uses qualifying telemetry as the pre-race input; practice telemetry would need FastF1 with an F1 TV login.
+  \item \textbf{2018 Bahrain race}: no telemetry in the source (see Section~\ref{sec:results}).
+  \item \textbf{Brake is on/off} and telemetry is sampled at about 4\,Hz, as stated in the presentation; nothing in the fetch changes that.
+\end{itemize}
+
+\section{Next step: cleaning}
+The fetch stops at raw data. The cleaning step will merge Jolpica pages, map TracingInsights events to Jolpica rounds, harmonise driver and team identifiers, build teammate pairs per race and apply the clean-lap filter (\texttt{data/interim/}).
+
+\end{document}
