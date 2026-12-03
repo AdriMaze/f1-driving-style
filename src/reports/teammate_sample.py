@@ -7,6 +7,9 @@ Sheets:
     Excluded laps why laps were dropped, per race and driver (COUNTIFS on the Laps sheet)
     Laps          every race lap of both drivers, with flags and the clean-lap decision
     Pairs         the teammate-pair rows of data/interim/teammate_pairs.parquet
+    Style summary driving-style gap per race and session, from telemetry (needs src.features.corner_style)
+    Corner style  braking point, minimum speed, throttle pick-up per corner (median over laps)
+    Corner laps   the same measures for every lap and corner
 
 Usage:
     python -m src.reports.teammate_sample --season 2026 --rounds 1 2 3 4 5 \
@@ -303,6 +306,140 @@ def write_pairs(wb: Workbook, pairs: pd.DataFrame) -> None:
     set_widths(ws, {1: 7, 2: 22, 3: 14, 4: 10, 5: 16, 6: 16, **{c: 11 for c in range(7, 23)}})
 
 
+
+STYLE_SESSIONS = {"Q": "Qualifying", "R": "Race"}
+BRAKING_SHARE = 0.5  # a zone is a braking zone if braking is found on at least half the laps
+
+
+def load_corner_style(season: int, rounds: list[int], codes: dict[str, str]) -> pd.DataFrame:
+    path = PROJECT_ROOT / "data" / "processed" / f"corner_style_laps_{season}.parquet"
+    if not path.exists():
+        return pd.DataFrame()
+    df = pd.read_parquet(path)
+    return df[df["round"].isin(rounds) & df["driver_code"].isin(codes.values())
+              & df["session"].isin(list(STYLE_SESSIONS))]
+
+
+def write_corner_laps(wb: Workbook, per_lap: pd.DataFrame, races) -> None:
+    ws = wb.create_sheet("Corner laps")
+    names = races.set_index("round")["race_name"]
+    cols = ["Round", "Race", "Session", "Driver", "Lap", "Lap time (s)", "Tyre", "Zone",
+            "Braking starts (m before slowest point)", "Minimum speed (km/h)",
+            "Full throttle (m after slowest point)", "Flat out"]
+    ws.append(cols)
+    style_header(ws, 1, len(cols))
+    df = per_lap.sort_values(["round", "session", "driver_code", "lap", "zone_order"], key=lambda c: (
+        c.map({"Q": 0, "R": 1}) if c.name == "session" else c))
+    for r in df.itertuples(index=False):
+        ws.append([int(r.round), names.get(r.round), STYLE_SESSIONS[r.session], r.driver_code, int(r.lap),
+                   float(r.lap_time), r.compound, r.zone,
+                   None if pd.isna(r.brake_m) else round(float(r.brake_m), 1),
+                   None if pd.isna(r.v_min) else round(float(r.v_min), 1),
+                   None if pd.isna(r.throttle_m) else round(float(r.throttle_m), 1),
+                   "Yes" if r.flat_out else "No"])
+    ws.freeze_panes = "F2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{len(df) + 1}"
+    set_widths(ws, {1: 7, 2: 22, 3: 11, 4: 7, 5: 6, 6: 10, 7: 9, 8: 9, 9: 16, 10: 13, 11: 16, 12: 8})
+
+
+def write_corner_style(wb: Workbook, per_lap: pd.DataFrame, races, codes: dict[str, str]) -> list[tuple]:
+    """One row per race, session and zone. Returns (round, session, first_row, last_row) blocks."""
+    ws = wb.create_sheet("Corner style")
+    ca, cb = codes.values()
+    names = races.set_index("round")["race_name"]
+    headers = ["Round", "Race", "Session", "Zone", "Type", f"{ca} laps", f"{cb} laps",
+               f"{ca} braking (m)", f"{cb} braking (m)", f"Braking diff {ca} - {cb} (m)",
+               f"{ca} min speed (km/h)", f"{cb} min speed (km/h)", f"Min speed diff {ca} - {cb} (km/h)",
+               f"{ca} to full throttle (m)", f"{cb} to full throttle (m)", f"Throttle diff {ca} - {cb} (m)"]
+    ws.append(headers)
+    style_header(ws, 1, len(headers))
+    key = ["round", "session", "zone_order", "zone", "driver_code"]
+    med = per_lap.groupby(key).agg(laps=("lap", "nunique"), brake_m=("brake_m", "median"),
+                                   v_min=("v_min", "median"), throttle_m=("throttle_m", "median"),
+                                   braked=("brake_m", lambda b: b.notna().mean())).reset_index()
+    blocks, row = [], 2
+    for rnd in sorted(med["round"].unique()):
+        for session in STYLE_SESSIONS:
+            block = med[(med["round"] == rnd) & (med["session"] == session)]
+            drivers = set(block["driver_code"])
+            if not {ca, cb} <= drivers:
+                continue
+            first = row
+            for (order, zone), z in block.groupby(["zone_order", "zone"]):
+                a = z[z["driver_code"] == ca].iloc[0]
+                b = z[z["driver_code"] == cb].iloc[0]
+                braking = min(a["braked"], b["braked"]) >= BRAKING_SHARE
+                val = lambda x: None if pd.isna(x) else round(float(x), 1)
+                ws.append([int(rnd), names.get(rnd), STYLE_SESSIONS[session], zone,
+                           "braking" if braking else "lift / flat out",
+                           int(a["laps"]), int(b["laps"]),
+                           val(a["brake_m"]) if braking else None, val(b["brake_m"]) if braking else None,
+                           f'=IF(AND(E{row}="braking",H{row}<>"",I{row}<>""),H{row}-I{row},"")',
+                           val(a["v_min"]), val(b["v_min"]),
+                           f'=IF(AND(E{row}="braking",K{row}<>"",L{row}<>""),K{row}-L{row},"")',
+                           val(a["throttle_m"]) if braking else None, val(b["throttle_m"]) if braking else None,
+                           f'=IF(AND(E{row}="braking",N{row}<>"",O{row}<>""),N{row}-O{row},"")'])
+                if not braking:
+                    for c in range(1, len(headers) + 1):
+                        ws.cell(row=row, column=c).font = Font(name=FONT, color="808080")
+                for c in (10, 13, 16):
+                    ws.cell(row=row, column=c).number_format = "+0.0;-0.0;0.0"
+                row += 1
+            blocks.append((int(rnd), session, first, row - 1))
+    note = row + 1
+    lines = [
+        f"Differences are {ca} minus {cb}. Braking: negative = {ca} starts braking closer to the corner (later). "
+        f"Min speed: positive = {ca} carries more speed. Throttle: negative = {ca} is back to full throttle sooner.",
+        "Each value is the MEDIAN over the laps used (clean race laps; qualifying push laps within 102% of the "
+        "driver's best), computed from the 'Corner laps' sheet.",
+        "Zones where a driver brakes on fewer than half the laps (fast kinks, lift-and-coast) are 'lift / flat out' "
+        "and left out of the braking and throttle comparison.",
+    ]
+    for k, text in enumerate(lines, start=note):
+        ws.cell(row=k, column=1, value=text).font = Font(name=FONT, italic=True, color="595959")
+    ws.freeze_panes = "E2"
+    set_widths(ws, {1: 7, 2: 22, 3: 11, 4: 9, 5: 13, 6: 8, 7: 8, 8: 11, 9: 11, 10: 13,
+                    11: 12, 12: 12, 13: 14, 14: 13, 15: 13, 16: 13})
+    return blocks
+
+
+def write_style_summary(wb: Workbook, blocks: list[tuple], races, codes: dict[str, str]) -> None:
+    ws = wb.create_sheet("Style summary")
+    ca, cb = codes.values()
+    names = races.set_index("round")["race_name"]
+    headers = ["Round", "Race", "Session", "Braking zones compared",
+               f"Braking diff {ca} - {cb} (m, median)", f"Min speed diff {ca} - {cb} (km/h, median)",
+               f"Throttle diff {ca} - {cb} (m, median)",
+               f"{ca} brakes later in", f"{ca} faster through", f"{ca} full throttle sooner in"]
+    ws.append(headers)
+    style_header(ws, 1, len(headers))
+    for i, (rnd, session, first, last) in enumerate(blocks, start=2):
+        rng = lambda col: f"'Corner style'!{col}{first}:{col}{last}"
+        ws.append([rnd, names.get(rnd), STYLE_SESSIONS[session],
+                   f'=COUNTIF({rng("E")},"braking")',
+                   f'=IFERROR(MEDIAN({rng("J")}),"")',
+                   f'=IFERROR(MEDIAN({rng("M")}),"")',
+                   f'=IFERROR(MEDIAN({rng("P")}),"")',
+                   f'=COUNTIF({rng("J")},"<0")&" of "&D{i}',
+                   f'=COUNTIF({rng("M")},">0")&" of "&D{i}',
+                   f'=COUNTIF({rng("P")},"<0")&" of "&D{i}'])
+        for c in (5, 6, 7):
+            ws.cell(row=i, column=c).number_format = "+0.0;-0.0;0.0"
+    note = len(blocks) + 3
+    lines = [
+        "One row per race and session. Each difference is the median, over the braking zones, of the per-corner "
+        "differences in the 'Corner style' sheet: the teammate style gap of the project concept (equation 3).",
+        f"Signs: braking < 0 means {ca} brakes later; min speed > 0 means {ca} is faster through corners; "
+        f"throttle < 0 means {ca} gets back on the power sooner.",
+        "Telemetry: about one sample every 5-7 m, brake recorded as on/off only. A single race is noisy; the "
+        "project averages over many races. In 2026, drivers also lift and brake to recharge the battery.",
+    ]
+    for k, text in enumerate(lines, start=note):
+        ws.cell(row=k, column=1, value=text).font = Font(name=FONT, italic=True, color="595959")
+    ws.freeze_panes = "D2"
+    set_widths(ws, {1: 7, 2: 22, 3: 11, 4: 11, 5: 15, 6: 15, 7: 15, 8: 13, 9: 13, 10: 14})
+
+
 def write_notes(wb: Workbook, season: int, races, codes, laps) -> None:
     ws = wb.active
     ws.title = "Notes"
@@ -317,6 +454,9 @@ def write_notes(wb: Workbook, season: int, races, codes, laps) -> None:
         "Excluded laps: how many laps each rule removed, per race and driver.",
         "Laps: every race lap of both drivers. Green = clean lap kept for analysis, red = excluded (reason given).",
         "Pairs: the teammate-pair table used by the models (one row per race and condition).",
+        "Style summary: driving-style gap per race and session (braking, corner speed, throttle), from telemetry.",
+        "Corner style: the same, corner by corner (median over laps).",
+        "Corner laps: braking point, minimum speed and throttle pick-up for every lap and corner used.",
         "",
         "Clean-lap rule (project concept, section 9.3, plus data-quality rules)",
         *[f"  - {v}" for v in FLAG_LABELS.values()],
@@ -359,6 +499,17 @@ def main() -> None:
     write_summary(wb, laps, results, quali, races, codes, last_row)
     write_exclusions(wb, laps, races, codes, last_row)
     write_pairs(wb, pairs)
+    per_lap = load_corner_style(args.season, args.rounds, codes)
+    if per_lap.empty:
+        print("no corner style data: run python -m src.features.corner_style first (telemetry sheets skipped)")
+    else:
+        blocks = write_corner_style(wb, per_lap, races, codes)
+        write_style_summary(wb, blocks, races, codes)
+        write_corner_laps(wb, per_lap, races)
+        # order: Notes, Race summary, Style summary, Excluded laps, then detail sheets
+        order = ["Notes", "Race summary", "Style summary", "Excluded laps", "Corner style", "Laps",
+                 "Corner laps", "Pairs"]
+        wb._sheets = [wb[n] for n in order if n in wb.sheetnames]
     for ws in wb.worksheets:
         body_font(ws)
     wb.calculation.fullCalcOnLoad = True  # formulas are computed when the file is opened

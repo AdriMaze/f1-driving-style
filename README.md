@@ -57,6 +57,7 @@ python -m src.data.fetch_tracinginsights
 python -m src.data.clean_jolpica          # tidy results, qualifying, drivers
 python -m src.data.clean_laps             # lap table per season + clean-lap filter
 python -m src.data.teammate_pairs         # teammate pairs per race + inclusion rules
+python -m src.features.corner_style --season 2026   # braking, corner speed, throttle per corner (telemetry)
 python -m pytest tests                    # unit tests
 ```
 

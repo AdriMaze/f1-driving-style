@@ -10,7 +10,18 @@ Cleaned race data for the two Red Bull drivers, **Max Verstappen (VER)** and **I
 | 4 | Miami Grand Prix | 3 May 2026 |
 | 5 | Canadian Grand Prix | 24 May 2026 |
 
-The file shows the first two steps of our pipeline on a small example: **cleaning** (keeping only laps that reflect a driver's real pace) and **teammate pairing** (comparing two drivers who have the same car).
+The file shows the first steps of our pipeline on a small example: **cleaning** (keeping only laps that reflect a driver's real pace), **teammate pairing** (comparing two drivers who have the same car) and a first look at **driving style** measured from telemetry (how each driver brakes, takes corners and accelerates).
+
+| Sheet | In one line |
+|---|---|
+| Notes | Cover page |
+| Race summary | Results and pace gap, one row per race |
+| Style summary | Driving-style gap, one row per race and session |
+| Excluded laps | How many laps each cleaning rule removed |
+| Corner style | Driving style corner by corner |
+| Laps | Every race lap, kept or excluded |
+| Corner laps | Braking, corner speed and throttle for every lap and corner |
+| Pairs | The rows of the table used by the models |
 
 ---
 
@@ -18,7 +29,7 @@ The file shows the first two steps of our pipeline on a small example: **cleanin
 
 | Source | What it is | What we take from it |
 |---|---|---|
-| **TracingInsights** (github.com/TracingInsights) | A public project that publishes the official F1 live-timing data, extracted with the FastF1 Python library, as one GitHub repository per season. Free, no account needed. | Every lap: lap and sector times, tyre compound and age, position, track status (safety car, flags), pit entry/exit, weather, and the race-control messages. |
+| **TracingInsights** (github.com/TracingInsights) | A public project that publishes the official F1 live-timing data, extracted with the FastF1 Python library, as one GitHub repository per season. Free, no account needed. | Every lap: lap and sector times, tyre compound and age, position, track status (safety car, flags), pit entry/exit, weather, and the race-control messages. **Telemetry** (car data) for races, qualifying and sprints: speed, throttle, brake, gear and position, sampled about every 5–7 m along the lap. The position of every corner of each circuit. |
 | **Jolpica-F1** (api.jolpi.ca) | A free, community-run database of F1 results, the maintained successor of the Ergast API (which shut down at the end of 2024). | Official results: grid position, finishing position, status (finished / retired), points, qualifying times (Q1/Q2/Q3), and each driver's team and career seasons. |
 
 The two sources use different names for the same things. TracingInsights uses three-letter codes and team names ("VER", "Red Bull Racing"), and Jolpica uses IDs ("max_verstappen", "red_bull"). Cleaning matches them, so every lap carries the official race, driver and team IDs. All 2026 race laps matched.
@@ -27,13 +38,13 @@ A third source, **OpenF1** (openf1.org), is downloaded for 2023 onward as a cros
 
 ---
 
-## Sheet 1: Notes
+## Notes
 
 A cover page: what the file contains, the list of clean-lap rules, the sources, and how many laps are in the sample (475 race laps, 217 clean).
 
 ---
 
-## Sheet 2: Race summary
+## Race summary
 
 One row per race. **All gaps are Verstappen minus Hadjar: a negative value means Verstappen was faster.**
 
@@ -70,7 +81,60 @@ The percentages are relative so they can be compared across circuits: 0.1 s is a
 
 ---
 
-## Sheet 3: Excluded laps
+## Style summary
+
+The driving-style gap between the two drivers, one row per race and session (qualifying and race). It is built from the corner-by-corner values of the "Corner style" sheet.
+
+### How style is measured
+
+Telemetry records, every few metres, the car's speed, how far the throttle pedal is pressed (0–100%) and whether the brake is on. For each corner of each lap, three numbers are taken from it:
+
+```
+speed
+  ^
+  |‾‾‾‾‾‾‾‾‾‾\                         /‾‾‾‾‾‾‾‾‾
+  |           \                       /
+  |            \                    /
+  |             \_______.________/
+  |  braking    ^       ^          ^   full throttle
+  |  starts here|  slowest point   |   from here
+  +------------>|<----->|<-------->|------------> distance
+                 braking   throttle
+                 distance  distance
+```
+
+| Measure | Definition | Reading |
+|---|---|---|
+| **Braking distance** (m) | Distance between the point where the driver starts braking and the slowest point of the corner | Smaller = brakes later, closer to the corner |
+| **Minimum speed** (km/h) | Lowest speed through the corner | Higher = carries more speed through the corner |
+| **Throttle distance** (m) | Distance from the slowest point to full throttle (99% or more) | Smaller = back on the power sooner |
+
+These are three of the five style features of the project (section 9.5 of the concept). The other two, consistency and tyre care, come from lap times and are computed in the modelling step.
+
+**Corners** come from the official corner list of each circuit. Corners closer than 150 m are one braking zone (a chicane such as T1–2 is a single braking). Zones where a driver brakes on fewer than half of the laps (fast kinks taken flat out, or a short lift) are marked "lift / flat out" and left out of the comparison.
+
+**Laps used:** in the race, only clean laps (the same rule as for pace, so traffic and safety-car laps don't distort the braking). In qualifying, "push laps": no pit entry or exit, not deleted, and within 102% of the driver's best lap of the session.
+
+### Columns
+
+**All differences are Verstappen minus Hadjar.**
+
+| Column | Meaning |
+|---|---|
+| Round, Race, Session | Which race; Qualifying or Race. Australia has no qualifying row because Verstappen set no time; Miami has no race row because Hadjar retired on lap 6. |
+| Braking zones compared | Number of corners where both drivers braked |
+| Braking diff VER − HAD (m, median) | Median over the corners of the braking-distance difference. **Negative = Verstappen brakes later.** |
+| Min speed diff VER − HAD (km/h, median) | Median of the minimum-speed difference. **Positive = Verstappen is faster through the corners.** |
+| Throttle diff VER − HAD (m, median) | Median of the throttle-distance difference. **Negative = Verstappen reaches full throttle sooner.** |
+| VER brakes later in / faster through / full throttle sooner in | In how many of the compared corners this is true, e.g. "5 of 6" |
+
+The median (and not the average) is used so that one odd corner does not drive the result. This is formula (3) of the concept: the median over corners of the difference between the drivers' medians over laps.
+
+**What the sample shows:** in every race and session, Verstappen gets back to full throttle sooner (by 5 to 23 m, at most corners) and carries slightly more speed through the corners (0 to 4 km/h). Braking is mixed: he brakes later in Japan and in the Canada race, earlier in Australia, and about the same elsewhere (within ±2 m). This is one teammate pair over five races; the project looks at whether such differences are stable over seasons and whether they explain the pace gap.
+
+---
+
+## Excluded laps
 
 How many laps each rule removed, for each race (R1 to R5) and driver. The first two rows give the total race laps and the clean laps. The last column is the total.
 
@@ -99,7 +163,28 @@ In this sample the biggest reason is traffic (210 laps), then inaccurate timing 
 
 ---
 
-## Sheet 4: Laps
+## Corner style
+
+The detail behind the Style summary: one row per race, session and corner (braking zone). Grey rows are "lift / flat out" zones, not compared.
+
+| Column | Meaning |
+|---|---|
+| Round, Race, Session | Which race and session |
+| Zone | The corner or group of corners, by official number (T1–2 = turns 1 and 2) |
+| Type | **braking**: both drivers brake there on most laps; **lift / flat out**: no braking on most laps |
+| VER laps / HAD laps | Number of laps whose telemetry was used |
+| VER / HAD braking (m) | Median braking distance over those laps |
+| Braking diff VER − HAD (m) | Difference (formula). Negative = Verstappen brakes later |
+| VER / HAD min speed (km/h) | Median minimum speed |
+| Min speed diff VER − HAD (km/h) | Difference (formula). Positive = Verstappen faster through the corner |
+| VER / HAD to full throttle (m) | Median throttle distance |
+| Throttle diff VER − HAD (m) | Difference (formula). Negative = Verstappen on full throttle sooner |
+
+The medians are computed from the "Corner laps" sheet; the differences and the Style summary are Excel formulas.
+
+---
+
+## Laps
 
 Every race lap of both drivers, one row per lap. **Green rows are clean laps kept for the analysis; red rows are excluded**, and the last columns say why. Use the filter arrows in the header to look at one race or driver.
 
@@ -126,7 +211,23 @@ Every race lap of both drivers, one row per lap. **Green rows are clean laps kep
 
 ---
 
-## Sheet 5: Pairs
+## Corner laps
+
+The raw telemetry measurements: one row per driver, lap and corner, for the qualifying push laps and clean race laps of both drivers (2,767 rows). Use the filter arrows to look at one corner or one driver.
+
+| Column | Meaning |
+|---|---|
+| Round, Race, Session, Driver, Lap | Which lap |
+| Lap time (s), Tyre | Lap time and compound of that lap |
+| Zone | The corner |
+| Braking starts (m before slowest point) | Braking distance on this lap (empty: no braking) |
+| Minimum speed (km/h) | Lowest speed through the corner on this lap |
+| Full throttle (m after slowest point) | Throttle distance on this lap (empty: full throttle not reached before the next corner) |
+| Flat out | Yes when the corner was taken without braking or lifting |
+
+---
+
+## Pairs
 
 The rows of our main analysis table (`teammate_pairs`), filtered to Red Bull in these five races. In the full project there is one row per team, per race and per condition (dry/wet).
 
@@ -153,7 +254,9 @@ The rows of our main analysis table (`teammate_pairs`), filtered to Red Bull in 
 1. **The raw pace gap is not a final result.** It compares plain averages. If one driver's clean laps came early in the race (heavy fuel) or on older tyres, the average is biased. In Australia, Hadjar's 7 clean laps were all between laps 3 and 10, on a nearly full tank, while Verstappen's came between laps 16 and 57, on a lighter car. That alone makes Hadjar look 2.2% slower. The next step fits a model per race that corrects each lap for fuel (lap number), tyre compound and tyre age, then compares the drivers.
 2. **Traffic is measured only at the start/finish line,** once per lap. A driver who catches a car halfway round the lap is only counted in traffic from the next lap. Blue flags, which come from race control messages, are timed exactly.
 3. **Three races out of five qualify** for the teammate comparison. Retirements are not random (crashes, failures), so the project reports every excluded race and why.
-4. **2026 is a new set of rules** (new power units with heavy energy management), so in the project 2026 is a separate test, not part of the main 2018–2025 analysis.
+4. **Telemetry is coarse.** There is one sample every 5–7 m, and the brake is recorded only as on or off (not how hard the driver presses). A single corner on a single lap is imprecise; medians over many laps and corners make the comparison reliable, which is why the project pools races and seasons.
+5. **2026 energy management.** Since 2026, drivers also lift off and brake to recharge the battery. Part of a braking or throttle difference can be an energy strategy rather than a driving style. The concept treats 2026 as exploratory for this reason.
+6. **2026 is a new set of rules** (new power units with heavy energy management), so in the project 2026 is a separate test, not part of the main 2018–2025 analysis.
 
 ---
 
