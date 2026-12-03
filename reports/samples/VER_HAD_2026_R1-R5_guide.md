@@ -25,6 +25,48 @@ The file shows the first steps of our pipeline on a small example: **cleaning** 
 
 ---
 
+## The project in short
+
+**Topic:** driving style and driver performance in Formula 1 (Gustave Baresch, Adriel Mazère).
+
+**Idea.** In F1, the car decides most of a driver's result. Two teammates drive the same car, so **comparing a driver with his teammate cancels the car** and isolates the driver. We measure each driver's **driving style relative to his teammate** (how he brakes, takes corners, accelerates, manages tyres) and test whether that style explains **where and by how much** he is faster or slower.
+
+**Research questions**
+
+1. **Stability:** is driving style a stable trait of the driver, or does it change with the car and the rules?
+2. **Explanation:** does style explain the pace gap between teammates, depending on the type of circuit and the weather?
+3. **Prediction:** does style measured in practice and qualifying improve the prediction of the race gap?
+4. **Transfer:** do style effects survive the rule changes of 2022 and 2026?
+
+**Data:** 2018–2025 for the main analysis, 2026 as a separate test (new cars and engines). Lap times, telemetry, results and race-control messages from public sources (see below).
+
+### How this file ties in
+
+The project runs in five steps. This file shows steps 2 to 4 on one pair of drivers and five races:
+
+| Step | What it does | Where in this file | Status |
+|---|---|---|---|
+| 1. Fetch | Download laps, telemetry and results | (the raw data behind everything) | Done |
+| 2. Clean | Keep only laps that show a driver's own pace: no pit stop, safety car, traffic, incident | Laps, Excluded laps | Done |
+| 3. Pair teammates | One row per team and race; keep pairs with enough clean laps on both sides | Pairs, Race summary | Done |
+| 4. Measure style and pace | Style: braking, corner speed, throttle from telemetry (consistency and tyre care from lap times come next). Pace: gap between teammates corrected for fuel and tyres | Style summary, Corner style, Corner laps; Race summary (raw gap, not yet corrected) | Started |
+| 5. Models | One model and one statistical test per research question | (not in this file) | Next |
+
+**How each part serves the questions:**
+
+- The **clean-lap filter** and **teammate pairing** make sure the pace gap measures the drivers, not the car, safety cars or traffic. This is the outcome of questions 2 to 4.
+- The **traffic share** of each driver is kept as a control, so a teammate who spent the race fighting is not mistaken for a slower one.
+- The **style measures** (Style summary) are the explanatory variables:
+  - repeated over races, seasons and team changes, they answer question 1 (is style stable?);
+  - set against the pace gap, they answer question 2 (does it explain it?);
+  - measured in qualifying, before the race, they answer question 3 (do they help predict the race?);
+  - compared before and after 2022, they answer question 4.
+- The **qualifying gap** is a second outcome: single-lap speed, as opposed to race pace.
+
+**What we claim and what we don't:** the project finds **associations** between style and pace for teammates in the same car. It does not claim that changing a driver's style would make him faster, because style is not randomly assigned.
+
+---
+
 ## Where the data comes from
 
 | Source | What it is | What we take from it |
