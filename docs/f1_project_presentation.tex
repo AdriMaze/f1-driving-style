@@ -1,0 +1,246 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{amssymb}
+
+\definecolor{f1red}{HTML}{C42B1E}
+\definecolor{ink}{HTML}{1B1D21}
+\definecolor{greytext}{HTML}{5A5F66}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{structure}{fg=f1red}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{frametitle}{%
+  \vspace{2mm}\insertframetitle\par\vspace{1mm}%
+  {\color{f1red}\rule{2cm}{1.6pt}}}
+\setbeamertemplate{footline}{%
+  \hfill{\color{greytext}\footnotesize\insertframenumber\,/\,\inserttotalframenumber}\hspace{6mm}\vspace{3mm}}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{enumerate items}[default]
+\setbeamerfont{itemize/enumerate body}{size=\normalsize}
+
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{Driving Style and Driver Performance\\in Formula~1}
+\subtitle{Topic and data presentation}
+\author{Gustave Baresch \and Adriel Mazère}
+\date{13 November 2026}
+
+\begin{document}
+
+%------------------------------------------------------------
+\begin{frame}[plain]
+  \vspace{8mm}
+  {\color{f1red}\rule{2.5cm}{3pt}}\par\vspace{4mm}
+  {\usebeamerfont{title}\huge\bfseries\inserttitle\par}
+  \vspace{3mm}
+  {\large\color{greytext}\insertsubtitle\par}
+  \vfill
+  {\large\insertauthor\par}
+  {\color{greytext}\insertdate\par}
+  \vspace{6mm}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Formula 1 and the role of strategy}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{\color{f1red}Formula 1 in brief}
+\begin{itemize}\footnotesize
+  \item Performance is a joint product of driver and car: the car sets most of the achievable pace, the driver decides how much is realised
+  \item Cars are redesigned under shifting regulations, so team strength can change sharply between years
+  \item 2026 is one such reset: new power units with heavy electrical energy management, and active aerodynamics
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{\color{f1red}Why strategy matters}
+\begin{itemize}\footnotesize
+  \item \textbf{Tyres:} several compounds, each with its own grip and wear
+  \item \textbf{Pit stops:} timing and compound choice, including the undercut and overcut
+  \item \textbf{Track position:} traffic and overtaking difficulty vary by circuit
+  \item \textbf{Safety cars:} bunch the field and reshuffle the order
+  \item \textbf{Weather:} changing conditions reward adaptability
+  \item \textbf{Energy management (2026):} where to harvest and deploy now shapes lap time
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Individual performance and our subject}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{\color{f1red}Individual driver performance}
+\begin{itemize}\small
+  \item Drivers differ in how late they brake, how they apply throttle, how they look after tyres, how they attack and defend, and how they cope with rain
+  \item Two teammates drive nearly identical cars, so teammate comparisons are the cleanest window onto driver skill
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{\color{f1red}Subject: modelling driver performance}\par\vspace{1mm}
+{\small ``Performance'' can be defined in several ways:}
+\begin{itemize}\small
+  \item \textbf{Win probability} of a race or championship
+  \item \textbf{Finishing or starting position}
+  \item \textbf{Teammate comparison:} the gap between two drivers in the same car
+  \item \textbf{Race pace:} clean-lap speed after correcting for tyres, fuel and traffic
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Pre-existing literature and where we fit}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\textbf{\color{f1red}What existing work looks at}
+\begin{itemize}\footnotesize
+  \item \textbf{Driver vs.\ constructor:} multilevel and Bayesian models separate driver from car. Team effects dominate, less so in the wet and on street circuits (Bell et al.; van Kesteren \& Bergkamp)
+  \item \textbf{Race strategy:} reinforcement learning for pit and energy decisions, often with proprietary team data
+  \item \textbf{Strategic interaction:} pit-stop timing between close rivals as a game
+  \item \textbf{Driving-style description:} clustering of telemetry into style types, with no link to results
+\end{itemize}
+\end{column}
+\begin{column}{0.42\textwidth}
+\textbf{\color{f1red}Where we fit}
+\begin{itemize}\small
+  \item Driver models use coarse conditions and no style information
+  \item Style studies describe drivers but do not connect style to outcomes
+  \item We aim to: measure style relative to the teammate, use it as a moderator of performance by circuit type and weather, and test whether it is stable across regulation eras
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Our framework}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\textbf{\color{f1red}Research questions}
+\begin{enumerate}\small
+  \item Is driving style a stable driver trait, or an artefact of the car and regulations?
+  \item Does style explain where drivers gain or lose time, by circuit type and weather?
+  \item Does adding style improve predictions of race pace beyond driver and car alone?
+  \item Do style effects transfer across regulation changes?
+\end{enumerate}
+\end{column}
+\begin{column}{0.54\textwidth}
+\textbf{\color{f1red}Style features, relative to the teammate}\par\vspace{1mm}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\toprule
+\textbf{Trait} & \textbf{Possible measure} \\
+\midrule
+Braking & Distance before the corner where braking starts \\
+Throttle & Distance from slowest point to full throttle \\
+Cornering & Minimum speed through corners \\
+Consistency & Spread of clean lap times \\
+Tyre care & Pace lost per lap on the same compound \\
+Racecraft & Places gained vs.\ expected \\
+Aggression & Penalties and collisions per race \\
+\bottomrule
+\end{tabularx}
+\end{column}
+\end{columns}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Considerations and limitations}
+\scriptsize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.7cm} Y Y l@{}}
+\toprule
+\textbf{Challenge} & \textbf{Why it matters} & \textbf{How we respond} & \textbf{Status} \\
+\midrule
+Different cars & Car quality confounds driver skill & Compare drivers with their teammate & Tackled \\
+Regulation years & Cars reset in 2022 and 2026 & Treat each change as a stability test; check 2021$\to$2022 first & Tackled \\
+Limited data & One or two races per driver per circuit per year & Pool across drivers and seasons; report uncertainty & Partly tackled \\
+Circularity & Fast drivers brake later, so style may just recover pace & Test the added value of style over baseline skill & Tackled \\
+Telemetry resolution & About 10\,m between samples at 300\,km/h; brake on or off only & Average over many corners and laps & Accepted \\
+2026 energy management & Brake and throttle traces reflect harvesting too & Decide after exploring 2026 traces & Open \\
+Rare events, rookies & Little data on penalties, wet races and new drivers & Pool; flag low confidence & Partly tackled \\
+\bottomrule
+\end{tabularx}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Data sources and what they contribute}
+\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Source} & \textbf{Coverage} & \textbf{Contribution to the project} \\
+\midrule
+FastF1 & 2018 onward & Lap and sector times, car telemetry, tyres and weather: core source for clean-lap pace and style features \\
+Jolpica-F1 & 1950 onward & Results, standings and pit stops: long-run histories and teammate pairing \\
+OpenF1 & 2023 onward & Laps, telemetry and race control: cross-check for recent seasons, penalty information \\
+TracingInsights 2026 & 2026 & Public session telemetry for the 2026 stress test \\
+\bottomrule
+\end{tabularx}
+\vspace{1mm}
+\begin{itemize}\footnotesize
+  \item \textbf{What it is:} per-lap telemetry at about 8 samples per second (speed, throttle, brake, gear, DRS, position), plus lap and sector times, tyres, weather and race-control messages
+  \item \textbf{Access:} all four are free; TracingInsights test-pulled, the other three still to check on our machines
+  \item \textbf{Limits:} telemetry from 2018 only, and brake data is on or off
+\end{itemize}
+\end{frame}
+
+%------------------------------------------------------------
+\begin{frame}{Types of data we deal with}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}p{5.9cm} Y@{}}
+\toprule
+\textbf{Type} & \textbf{Variables} & \textbf{Role in the project} \\
+\midrule
+Continuous & Speed, RPM, throttle, distance, times, temperatures & Outcomes and style measures \\
+Discrete (counts, ranks) & Gear, lap, stint, tyre age, position & Tyre wear, race context \\
+Binary & Brake, rain flag, lap deleted, personal best & Braking onset; wet vs.\ dry \\
+Nominal & Tyre compound, team, driver, flag colour & Car and driver grouping \\
+Circular & Wind direction (359$^\circ$ is next to 0$^\circ$) & Needs special handling \\
+Text and codes & Race-control messages, mini-sector codes & Penalties, incidents (parsing) \\
+\bottomrule
+\end{tabularx}
+\vspace{2mm}
+\begin{itemize}\footnotesize
+  \item \textbf{Nested:} samples within laps, laps within drivers, drivers within races
+  \item \textbf{Time series:} brake and throttle against distance, reduced to features such as braking point
+  \item \textbf{Cleaning:} missing values are stored as the text ``None'' in several numeric columns
+\end{itemize}
+\end{frame}
+
+%------------------------------------------------------------
+
+%------------------------------------------------------------
+
+\begin{frame}{References and data links}
+\scriptsize
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Research}\par\vspace{0.5mm}
+A.~Bell, J.~Smith, C.~E.~Sabel and K.~Jones, ``Formula for success: multilevel modelling of Formula One driver and constructor performance, 1950--2014,'' \emph{J.\ Quant.\ Anal.\ Sports}, 2016.\par\vspace{0.5mm}
+E.-J.~van Kesteren and T.~Bergkamp, ``Bayesian analysis of Formula One race results,'' arXiv:2203.08489.\par\vspace{0.5mm}
+``Drivers of success: a Bayesian state-space model\ldots,'' arXiv:2608.04629.\par\vspace{0.5mm}
+``Explainable reinforcement learning for Formula One race strategy,'' arXiv:2501.04068.\par\vspace{0.5mm}
+``Towards learning-based Formula~1 race strategies,'' arXiv:2512.21570.\par\vspace{0.5mm}
+``Implicit centipedes,'' New Economic School WP297, 2026.\par\vspace{0.5mm}
+Driver DNA clustering project (CS 7641); functional PCA driving-style thesis, University of Padua.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Data}\par\vspace{0.5mm}
+FastF1: docs.fastf1.dev\par\vspace{0.5mm}
+Jolpica-F1: github.com/jolpica/jolpica-f1\par\vspace{0.5mm}
+OpenF1: openf1.org\par\vspace{0.5mm}
+TracingInsights 2026: github.com/TracingInsights/2026
+\end{column}
+\end{columns}
+\end{frame}
+
+\end{document}
