@@ -111,7 +111,7 @@ Driving-style description & Clustering of telemetry into style types & No link t
 
 %------------------------------------------------------------
 \section{Style features}
-All features are measured \textbf{relative to the teammate}.
+All features are measured \textbf{relative to the teammate}. The first five describe driving \emph{style}; racecraft and aggression describe race \emph{behaviour} and play a different role (Section~\ref{sec:design}).
 \begin{center}
 \begin{tabularx}{\textwidth}{@{}l Y l@{}}
 \toprule
@@ -180,10 +180,12 @@ Text and codes & Race-control messages, mini-sector codes & Penalties, incidents
 Different cars & Car quality confounds driver skill & Compare drivers with their teammate & Tackled \\
 Regulation years & Cars reset in 2022 and 2026 & Treat each change as a stability test; check 2021$\to$2022 first & Tackled \\
 Limited data & One or two races per driver per circuit per year & Pool across drivers and seasons; report uncertainty & Partly \\
-Circularity & Fast drivers brake later, so style may just recover pace & Test the added value of style over baseline skill & Tackled \\
+Circularity & Fast drivers brake later, so style may just recover pace & Control for baseline skill; odd/even lap split; racecraft kept out of pace models & Tackled \\
 Telemetry resolution & About 10\,m between samples at 300\,km/h; brake on/off & Average over many corners and laps & Accepted \\
 2026 energy management & Brake and throttle traces also reflect harvesting & Decide after exploring 2026 traces & Open \\
 Rare events, rookies & Little data on penalties, wet races, new drivers & Pool; flag low confidence & Partly \\
+Reverse causality & Damage or fuel saving changes both style and pace & Flag and drop affected races; claim association only & Accepted \\
+Car--style fit & A car may suit one driver's style & Driver vs.\ car-stint variance split via team switchers & Tackled \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -218,55 +220,122 @@ $x^{f}_{ir}$ & Style feature $f$ of driver $i$ in race $r$ & $z_r$ & Context: ci
 
 The unit of analysis is the \textbf{teammate pair in a race} $(i,j,r)$. Each pair enters once, with drivers ordered by a fixed ID, so that $\Delta_{ijr} = -\Delta_{jir}$ is never double-counted. The car effect is shared by both drivers, so it \textbf{cancels in every teammate difference}. This rests on the assumption of equal machinery; known exceptions (one-car upgrades, reliability failures) are flagged.
 
+\subsection{Scope: which definition of performance}
+The presentation listed four definitions of performance. The design uses them as follows:
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}l l Y@{}}
+\toprule
+\textbf{Definition} & \textbf{Role} & \textbf{Reason} \\
+\midrule
+Race pace (teammate gap $\Delta$) & \textbf{Primary outcome} & Continuous, corrected for tyres and fuel, car effect cancels \\
+Qualifying gap & Secondary outcome & Cleanest single-lap comparison, no strategy noise \\
+Finishing position / points gap & Secondary, behaviour only & Driven by strategy, reliability and racecraft; used to study racecraft \\
+Win probability & \textbf{Out of scope} & Mostly determined by the car; a within-team design cannot speak to it \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Period:} main analysis 2018--2025 (telemetry available); 2026 as a separate stress test. Main races only; sprint races are excluded from outcomes (short, different incentives) but sprint-weekend sessions feed RQ3 inputs.
+
 \subsection{Outcome: corrected race pace and teammate gap}
 On clean laps of race $r$, lap time is decomposed as
 \begin{equation}
-t_{ir\ell} \;=\; \mu_r \;+\; \underbrace{\phi_r\,\ell}_{\text{fuel burn}} \;+\; \underbrace{\tau_{q} + \kappa_{q}\,a_{ir\ell}}_{\text{tyre compound and wear}} \;+\; \eta_{ir} \;+\; \varepsilon_{ir\ell},
+t_{ir\ell} \;=\; \mu_r \;+\; \underbrace{\phi_r\,\ell}_{\text{fuel + track}} \;+\; \underbrace{\tau_{q} + (\kappa_{q} + \kappa_{iq})\,(a_{ir\ell}-\bar a_r)}_{\text{tyre compound and wear}} \;+\; \eta_{ir} \;+\; \varepsilon_{ir\ell},
 \end{equation}
-estimated by OLS per race. The driver effect $\eta_{ir}$ is the corrected race pace. The outcome is the \textbf{teammate gap} in percent of the median lap $\bar t_r$, which makes circuits of different length comparable:
+estimated by OLS per race, with $\sum_i \eta_{ir} = 0$ and $\sum_i \kappa_{iq} = 0$ for identification.
+\begin{itemize}
+  \item $\kappa_q$ is the common wear rate of compound $q$; $\kappa_{iq}$ is driver $i$'s deviation from it, which defines \emph{tyre care}.
+  \item Tyre age is centred at the race mean $\bar a_r$, so $\eta_{ir}$ is the driver's pace \emph{at average tyre age}. Pace and tyre care are therefore separate quantities, not two views of the same number.
+  \item Fuel and tyre age are separately identified because tyre age resets at pit stops while lap number does not. The slope $\phi_r$ also absorbs track evolution; the two cannot be separated, and this does not matter for teammate differences.
+  \item In mixed-weather races, (1) is fitted separately on dry-tyre and wet-tyre laps.
+\end{itemize}
+The driver effect $\eta_{ir}$ is the corrected race pace. The \textbf{primary outcome} is the \textbf{teammate gap} in percent of the median lap $\bar t_r$, which makes circuits of different length comparable:
 \begin{equation}
 \Delta_{ijr} \;=\; 100\,\frac{\hat\eta_{ir} - \hat\eta_{jr}}{\bar t_r}\qquad(\Delta<0:\ i \text{ faster}).
 \end{equation}
-\textbf{Clean laps} exclude in- and out-laps, laps under safety car or VSC, deleted laps, lap 1, and laps started less than 1.5\,s behind another car (traffic, from lap start times). As a secondary outcome we use the qualifying gap, which needs no fuel or tyre correction.
+\textbf{Clean laps} exclude in- and out-laps, laps under safety car or VSC, deleted laps, lap 1, and laps started less than 1.5\,s behind another car (traffic, from lap start times). As a secondary outcome we use the qualifying gap (best lap of the last session both drivers took part in), which needs no fuel or tyre correction.
+
+\subsection{Sample and inclusion rules}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm} Y@{}}
+\toprule
+\textbf{Case} & \textbf{Rule} \\
+\midrule
+Minimum data & A pair-race is kept only if \textbf{both} drivers have $\geq 10$ clean laps (on each half of the odd/even split: $\geq 5$). Sensitivity: 5 and 15. \\
+Retirements (DNF) & Kept if the threshold was reached before retiring. Reason recorded; mechanical failures and visible damage flagged and dropped in a robustness check. \\
+Wet and mixed races & A race is \emph{wet} if $\geq 20\%$ of clean laps are on intermediate or wet tyres. In mixed races, (1) is fitted per condition and each condition gives its own pair observation. \\
+Substitutes, mid-season swaps & Included if the threshold is met; the pair is defined per race, so a team can have different pairs over a season. \\
+Rookies & Included and flagged; excluded in a robustness check. \\
+Missing telemetry & Pair-race dropped from telemetry features only; lap-based features kept. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Missing data are not random} (retirements, crashes and short wet races are linked to performance). We report the number of excluded pair-races by reason and season, and compare included and excluded pairs on qualifying gap, which exists for almost all of them. A large difference would be reported as a selection limit.
 
 \subsection{Style features}
-Telemetry is interpolated onto a common distance grid per circuit, and corners $m$ are taken from the FastF1 circuit information. To remove corner geometry, every telemetry feature is first differenced against the teammate \emph{at the same corner}, then aggregated with medians (robust to outliers):
+Telemetry is interpolated onto a common distance grid per circuit. Corners $m$ are taken from the FastF1 circuit information; its availability for every season is checked during fetching, with local minima of the speed trace as a fallback. To remove corner geometry, every telemetry feature is first differenced against the teammate \emph{at the same corner}, then aggregated with medians (robust to outliers):
 \begin{equation}
 \tilde x^{f}_{ijr} \;=\; \operatorname*{median}_{m}\Big[\operatorname*{median}_{\ell}\, x^{f}_{i\ell m} \;-\; \operatorname*{median}_{\ell}\, x^{f}_{j\ell m}\Big].
 \end{equation}
 \begin{center}
 \small
-\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\begin{tabularx}{\textwidth}{@{}l Y l@{}}
 \toprule
-\textbf{Feature} & \textbf{Formal definition (per lap $\ell$, corner $m$)} \\
+\textbf{Feature} & \textbf{Formal definition (per lap $\ell$, corner $m$)} & \textbf{Group} \\
 \midrule
-Braking point & $b_{\ell m} = d^{\,\text{apex}}_m - \min\{d < d^{\,\text{apex}}_m : \text{brake}(d)=1\}$ (m) \\
-Throttle pick-up & $p_{\ell m} = \min\{d > d_{v_{\min}} : \text{throttle}(d) \geq 99\%\} - d_{v_{\min}}$ (m) \\
-Cornering & $v^{\min}_{\ell m} = \min_{d \in \text{corner } m} v(d)$ (km/h) \\
-Consistency & $\operatorname{MAD}$ of corrected clean-lap residuals $\hat\varepsilon_{ir\ell}$, minus teammate's \\
-Tyre care & Driver-specific wear slope $\hat\kappa_{iq}$ (s/lap) from (1), minus teammate's \\
-Racecraft & $(\text{grid}-\text{finish})_i - (\text{grid}-\text{finish})_j$, classified finishers only \\
-Aggression & Penalties and collisions per race; Poisson rate ratio vs.\ teammate \\
+Braking point & $b_{\ell m} = d^{\,\text{apex}}_m - \min\{d < d^{\,\text{apex}}_m : \text{brake}(d)=1\}$ (m) & Style \\
+Throttle pick-up & $p_{\ell m} = \min\{d > d_{v_{\min}} : \text{throttle}(d) \geq 99\%\} - d_{v_{\min}}$ (m) & Style \\
+Cornering & $v^{\min}_{\ell m} = \min_{d \in \text{corner } m} v(d)$ (km/h) & Style \\
+Consistency & $\operatorname{MAD}_\ell(\hat\varepsilon_{ir\ell}) - \operatorname{MAD}_\ell(\hat\varepsilon_{jr\ell})$, residuals of (1) & Style \\
+Tyre care & $\sum_q w_q(\hat\kappa_{iq} - \hat\kappa_{jq})$ over compounds both used, $w_q$ = share of laps, $\geq 5$ clean laps each & Style \\
+Racecraft & $(\text{grid}-\text{finish})_i - (\text{grid}-\text{finish})_j$, classified finishers only & Behaviour \\
+Aggression & Penalties and collisions; driver rate from a Poisson model (see RQ1) & Behaviour \\
 \bottomrule
 \end{tabularx}
 \end{center}
-Features are standardised (z-scores) across the sample before modelling, so coefficients are comparable.
+\textbf{Two groups with different roles.}
+\begin{itemize}
+  \item \textbf{Style features} (5) describe \emph{how} the car is driven. They are the predictors in RQ2--RQ4.
+  \item \textbf{Behaviour features} (racecraft, aggression) are \emph{not} used to explain the pace gap. Racecraft is partly a consequence of pace (a faster driver gains places), so using it would be circular. Aggression is too rare per race (mostly zero) to act as a race-level predictor. Both are studied for stability in RQ1, and racecraft is related to the points gap in a secondary analysis.
+\end{itemize}
+Consistency and tyre care come from the same laps as the outcome. They are therefore always estimated on \textbf{odd laps}, and the outcome $\Delta$ on \textbf{even laps} (sample splitting), so that shared lap noise cannot create a spurious link. Features are standardised (z-scores) across the sample before modelling, so coefficients are comparable.
 
 \subsection{Models by research question}
 
-\textbf{RQ1 --- Is style a stable trait?} Each driver gets a latent style level $\sigma^f_i$. Since only differences are observed, we fit a \textbf{paired-comparison model}:
+\textbf{RQ1 --- Is style a stable trait, or an artefact of the car?} Each driver gets a permanent style level $\sigma^f_i$, plus a deviation $\zeta^f_{ik}$ specific to each \emph{stint} with team $k$ (one driver, one team, consecutive seasons; a stint is also cut at each regulation change). Since only differences are observed, we fit a \textbf{paired-comparison model}:
 \begin{equation}
-\tilde x^{f}_{ijr} \;=\; \sigma^{f}_{i} - \sigma^{f}_{j} + e_{ijr}, \qquad \sigma^f_i \sim \mathcal N(0,\omega_f^2),\quad e_{ijr}\sim\mathcal N(0,\psi_f^2).
+\tilde x^{f}_{ijr} \;=\; \big(\sigma^{f}_{i} + \zeta^f_{ik}\big) - \big(\sigma^{f}_{j} + \zeta^f_{jk}\big) + e_{ijr},
+\qquad \sigma^f_i \sim \mathcal N(0,\omega_f^2),\ \ \zeta^f_{ik} \sim \mathcal N(0,\lambda_f^2),\ \ e_{ijr}\sim\mathcal N(0,\psi_f^2).
 \end{equation}
-The levels $\sigma^f_i$ are identified because drivers change teammates over the years: the \emph{teammate graph} must be connected, and we check this. Stability is measured by the \textbf{repeatability} $R_f = 2\omega_f^2 / (2\omega_f^2 + \psi_f^2)$, the share of variance in style differences due to persistent driver traits. We also estimate $\sigma^f_i$ separately before and after 2022 and correlate them across drivers present in both eras.
+\begin{itemize}
+  \item \textbf{Identification:} levels are identified because drivers change teammates and teams over the years. The \emph{teammate graph} must be connected (checked), and $\sum_i \sigma^f_i = 0$ fixes the scale. $\omega_f^2$ and $\lambda_f^2$ are separated by the \textbf{team switchers}, whose style is observed in several cars.
+  \item \textbf{Variance shares:} driver trait $R_f = \omega_f^2/V_f$, car/stint $C_f = \lambda_f^2/V_f$, race noise $\psi_f^2/(2V_f)$, with $V_f = \omega_f^2+\lambda_f^2+\psi_f^2/2$.
+  \item \textbf{Answer to RQ1:} style is a \emph{stable trait} if $R_f$ is large and clearly above $C_f$; an \emph{artefact of the car or regulations} if $C_f$ dominates.
+  \item \textbf{Team-switch event study:} for each switcher, $\hat\sigma^f_i + \hat\zeta^f_{ik}$ in the last stint before vs.\ the first stint after the move, correlated across switchers.
+  \item \textbf{Aggression:} counts $N_{ir}$ of penalties and collisions follow $N_{ir}\sim\text{Poisson}(\lambda_{ir})$, $\log\lambda_{ir} = \beta_0 + \sigma^{\text{agg}}_i + \zeta^{\text{agg}}_{ik}$; the same variance decomposition applies on the log scale.
+\end{itemize}
 
-\textbf{RQ2 --- Does style explain where time is gained?} The same paired structure, applied to the pace gap:
+\textbf{RQ2 --- Does style explain where time is gained?} The same paired structure, applied to the pace gap, with the five style features only:
 \begin{equation}
 \Delta_{ijr} \;=\; (u_i - u_j) \;+\; \tilde{\bm x}_{ijr}^{\top}\bm\gamma \;+\; \big(\tilde{\bm x}_{ijr}\otimes \bm z_r\big)^{\!\top}\bm\delta \;+\; \nu_{ijr}.
 \end{equation}
-$u_i$ is the driver's baseline skill (random effect). $\bm\gamma$ is the average effect of style, and $\bm\delta$ shows how that effect changes with circuit type and weather. Including $u_i$ means style must explain the gap \emph{beyond} average skill, which handles the circularity concern. Circuit types (street, high-speed, technical) are obtained by $k$-means on circuit speed profiles: share of the lap at full throttle, mean corner speed, number of corners.
+\begin{itemize}
+  \item $u_i$ is the driver's baseline skill (random effect). Style must explain the gap \emph{beyond} average skill, which addresses the circularity concern together with sample splitting.
+  \item $\bm\gamma$ is the average effect of style; $\bm\delta$ shows how that effect changes with context $\bm z_r$: circuit type and wet flag.
+  \item \textbf{Circuit types} come from $k$-means on circuit speed profiles (share of the lap at full throttle, mean corner speed, corners per km). $k=3$ is the expected choice (street, high-speed, technical), confirmed or revised by silhouette scores; results are re-run with $k=2$ and $k=4$.
+  \item \textbf{Where on track:} for the descriptive side of RQ2, the teammate delta is also broken down by mini-sector and corner type (slow, medium, fast).
+  \item \textbf{Secondary outcome (behaviour):} the points gap between teammates is regressed on racecraft, controlling for the pace gap $\Delta$, to see whether racecraft converts pace into results.
+\end{itemize}
 
-\textbf{RQ3 --- Does style improve prediction?} We compare a baseline model $M_0$ (driver skill and context only) with $M_1 = M_0 + $ style. To avoid leakage, the style used to predict a race is measured on \textbf{practice and qualifying of the same weekend}, never on the race itself. Two learners are fitted: the mixed model (5) and gradient boosting. Validation uses \textbf{rolling-origin cross-validation by season}: train on seasons $\le s$, test on $s+1$. Metrics are RMSE and MAE of $\Delta$, plus Spearman correlation for positions.
+\textbf{RQ3 --- Does style improve prediction?} We compare a baseline model $M_0$ (driver skill and context) with $M_1 = M_0 + $ style. To avoid leakage, every input must be known \emph{before the race starts}:
+\begin{itemize}
+  \item \textbf{Telemetry features} (braking, throttle, cornering) are measured on \textbf{practice and qualifying of the same weekend} (sprint weekends: FP1, sprint qualifying and qualifying).
+  \item \textbf{Lap-based features} (consistency, tyre care) cannot be measured before the race. They enter as the driver's \textbf{exponentially weighted average over previous races} only (half-life of 5 races).
+  \item Baseline skill $u_i$, the scaler and the circuit clusters are all fitted on training seasons only.
+\end{itemize}
+Two learners are fitted: the mixed model (5) and gradient boosting. Validation uses \textbf{rolling-origin cross-validation by season}: train on seasons $\le s$, test on $s+1$. Metrics: RMSE and MAE of $\Delta$, and \textbf{sign accuracy} --- the share of races where the faster teammate is correctly predicted.
 
 \textbf{RQ4 --- Do effects transfer across regulations?} Model (5) is refitted with era-specific coefficients $\bm\gamma^{(e)}$, $e\in\{2018\text{--}21,\ 2022\text{--}25\}$. Transfer is also judged by predictive loss: a model trained on 2018--21 and tested on 2022--25, compared with one retrained in-era. 2026 is used as an out-of-sample stress test, read with caution because of energy management.
 
@@ -279,9 +348,13 @@ $u_i$ is the driver's baseline skill (random effect). $\bm\gamma$ is the average
 \textbf{RQ} & \textbf{Hypothesis $H_0$} & \textbf{Test} \\
 \midrule
 1 & No persistent driver style: $\omega_f^2 = 0$ & Likelihood-ratio test, $\tfrac12\chi^2_0 + \tfrac12\chi^2_1$ mixture (variance on boundary); bootstrap CI for $R_f$ \\
+1 & No car/stint dependence: $\lambda_f^2 = 0$ & Same boundary LR test; parametric bootstrap CI for $R_f - C_f$ \\
+1 & Style does not survive a team switch & Spearman correlation before vs.\ after the switch, across switchers; permutation $p$-value \\
 1 & Style uncorrelated across eras & Pearson/Spearman test of $\hat\sigma^{f,\text{pre}}_i$ vs.\ $\hat\sigma^{f,\text{post}}_i$, bootstrap CI \\
+1 & No persistent aggression & LR test on the Poisson random-effect variance \\
 2 & Style has no effect: $\gamma_f = 0$ & Wald $t$-tests, standard errors clustered by race \\
 2 & Effect does not depend on context: $\bm\delta = \bm 0$ & Joint Wald $F$-test; likelihood-ratio test $M$ vs.\ $M_{\delta=0}$ \\
+2 & Racecraft does not convert pace into points & Wald test on the racecraft coefficient, controlling for $\Delta$ \\
 3 & Style adds no predictive value & Diebold--Mariano test and paired bootstrap on out-of-sample loss differences $L(M_0)-L(M_1)$ \\
 4 & Same effects in both eras: $\bm\gamma^{(1)} = \bm\gamma^{(2)}$ & Chow-type Wald test on era interactions \\
 All & Results are an artefact of pairing & Permutation test: shuffle teammate labels within team-season, 1\,000 draws \\
@@ -289,11 +362,28 @@ All & Results are an artefact of pairing & Permutation test: shuffle teammate la
 \end{tabularx}
 \end{center}
 \begin{itemize}
-  \item \textbf{Significance and multiple testing:} $\alpha = 0.05$. With 7 features $\times$ several contexts, the false discovery rate is controlled with \textbf{Benjamini--Hochberg} at 5\%. Effect sizes are always reported with confidence intervals, not only $p$-values.
+  \item \textbf{Significance and multiple testing:} $\alpha = 0.05$. With 5 style features $\times$ several contexts, the false discovery rate is controlled with \textbf{Benjamini--Hochberg} at 5\%. Effect sizes are always reported with confidence intervals, not only $p$-values.
   \item \textbf{Sample size and power:} 2018--2025 gives roughly $8 \times 22 \times 10 \approx 1\,750$ pair-races before filtering. With $n \approx 1\,500$, a correlation of $|\rho| \gtrsim 2.8/\sqrt n \approx 0.07$ is detectable at 80\% power; for wet races only ($n \approx 150$), only $|\rho| \gtrsim 0.23$. Clustering lowers the effective $n$, so wet-weather results are flagged as exploratory.
-  \item \textbf{Circularity check:} sample splitting --- style measured on odd laps, pace gap on even laps --- so shared lap noise cannot create a spurious link.
+  \item \textbf{Circularity check:} sample splitting (style on odd laps, pace gap on even laps), plus a re-run of RQ2 with style measured in qualifying only.
   \item \textbf{Model diagnostics:} residual vs.\ fitted plots, Q--Q plots, variance inflation factors between style features (braking and cornering are likely correlated; principal components as a fallback).
 \end{itemize}
+
+\subsection{What counts as an answer}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}l Y Y@{}}
+\toprule
+\textbf{RQ} & \textbf{``Yes'' if} & \textbf{``No'' if} \\
+\midrule
+1 & $R_f$ significantly $>0$ and above $C_f$; style correlated before and after team switches and eras & $C_f \geq R_f$ or $\omega_f^2$ not significant: style follows the car \\
+2 & Some $\gamma_f$ or $\bm\delta$ significant after FDR, stable under sample splitting and robustness checks & No significant coefficient, or effects vanish under sample splitting \\
+3 & $M_1$ beats $M_0$ out of sample (Diebold--Mariano, $p<0.05$) in most test seasons & No significant loss reduction, or gain in only one season \\
+4 & Era coefficients not significantly different and cross-era loss close to in-era loss & Significant Chow test and clear loss increase across eras \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each answer is given per feature: style can be stable for braking and car-dependent for cornering, for example. Mixed answers are reported as such.
 
 \subsection{Graphical analysis plan}
 \begin{center}
@@ -303,14 +393,17 @@ All & Results are an artefact of pairing & Permutation test: shuffle teammate la
 \toprule
 \textbf{Stage} & \textbf{Figure} & \textbf{Purpose} \\
 \midrule
-Data quality & Missing-value heatmap (variable $\times$ season); lap-time histograms per race & Spot gaps, outliers, ``None'' values \\
+Data quality & Exclusion flow chart: pair-races remaining after each inclusion rule & Transparency of the sample \\
+ & Missing-value heatmap (variable $\times$ season); lap-time histograms per race & Spot gaps, outliers, ``None'' values \\
  & Clean vs.\ removed laps over race distance & Check the clean-lap filter \\
 Telemetry & Speed, throttle and brake vs.\ distance, two teammates overlaid, braking point annotated & Validate feature extraction visually \\
  & Track map coloured by teammate time delta per mini-sector & Where on track time is gained \\
 Style & Feature distributions; correlation heatmap; PCA biplot of drivers & Redundancy between features; style ``map'' \\
-RQ1 & Season $s$ vs.\ $s{+}1$ style scatter with 45$^\circ$ line; pre- vs.\ post-2022 slope chart; repeatability $R_f$ with CIs & Stability of style \\
+RQ1 & Stacked bars of variance shares (driver / car-stint / noise) per feature, with CIs & Trait vs.\ car artefact \\
+ & Team-switch event study: style before vs.\ after each move, one line per driver & Does style follow the driver? \\
+ & Season $s$ vs.\ $s{+}1$ style scatter with 45$^\circ$ line; pre- vs.\ post-2022 slope chart & Stability over time \\
 RQ2 & Coefficient (forest) plot of $\gamma_f$ and $\delta_f$; marginal-effect plots by circuit type and wet/dry & Where style matters \\
-RQ3 & Out-of-sample RMSE per test season, $M_0$ vs.\ $M_1$; predicted vs.\ observed gap & Added predictive value \\
+RQ3 & Out-of-sample RMSE and sign accuracy per test season, $M_0$ vs.\ $M_1$; predicted vs.\ observed gap & Added predictive value \\
 RQ4 & Era-specific coefficients side by side; 2026 vs.\ 2025 traces at the same corner & Transfer across regulations \\
 Diagnostics & Residual and Q--Q plots; permutation null distribution with observed statistic & Model validity \\
 \bottomrule
@@ -331,6 +424,40 @@ Conventions: one fixed colour per team, teammates distinguished by solid and das
   \item \textbf{Unit tests} (\texttt{pytest}) on synthetic telemetry traces with a known braking point, minimum speed and throttle pick-up: each feature function must recover the true value.
   \item \textbf{Data checks} after each stage: unique key (season, round, driver, lap); lap times within plausible bounds; exactly two drivers per team and race (substitutes handled); antisymmetry $\Delta_{ijr} = -\Delta_{jir}$.
   \item \textbf{Reproducibility:} fixed random seeds, raw data never edited, every figure and table rebuilt from scripts.
+\end{itemize}
+
+\subsection{Assumptions}
+Every assumption the design relies on, where it is used, and how it is checked or what happens if it fails.
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}l >{\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}p{1.3cm} Y@{}}
+\toprule
+\textbf{\#} & \textbf{Assumption} & \textbf{Used in} & \textbf{Check / response if violated} \\
+\midrule
+A1 & Teammates have equal machinery & All & Flag known one-car upgrades, damage and failures; robustness check without them \\
+A2 & Fuel burn and track evolution are linear in lap number & (1) & Residuals vs.\ lap plot; quadratic term as robustness \\
+A3 & Tyre wear is linear in tyre age within a stint & (1) & Residuals vs.\ tyre age; piecewise term for ``cliff'' as robustness \\
+A4 & Clean laps reflect free-air pace (no traffic, team orders, fuel saving) & (1), (2) & Traffic filter; thresholds 1--2\,s; races with radio-confirmed team orders flagged \\
+A5 & Telemetry at about 10\,m resolution is enough when averaged over many corners and laps & Style & Unit tests on synthetic traces; compare with OpenF1 for 2023+ \\
+A6 & The teammate graph is connected & RQ1--2 & Checked directly; disconnected components analysed separately \\
+A7 & Random effects and errors are normal, with constant variance & (4), (5) & Q--Q and residual plots; cluster-robust SEs; bootstrap CIs do not rely on normality \\
+A8 & Pair-races are independent given random effects and context & Tests & SEs clustered by race; block bootstrap by race \\
+A9 & Style effects are linear and additive & (5) & Gradient boosting in RQ3 captures non-linearity; compare performance \\
+A10 & Circuit types are a reasonable summary of track character & RQ2 & Silhouette scores; re-run with $k=2,4$ \\
+A11 & Missingness does not depend on the unobserved gap (missing at random given covariates) & All & Exclusion report; included vs.\ excluded comparison \\
+A12 & FastF1 corner positions are available for every season & Style & Verified during fetching; fallback corner detection from speed minima \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Interpretation and limits}
+\begin{itemize}
+  \item \textbf{Association, not causation.} Style is not randomly assigned. A driver with a damaged car, or told to save fuel or tyres, drives differently \emph{because} the situation is different (reverse causality). RQ2--RQ4 therefore estimate \textbf{associations}, conditional on skill and context; we will not claim that changing a driver's style would change their pace.
+  \item \textbf{Relative, not absolute.} Every quantity is relative to the teammate. The design says nothing about the absolute level of a driver compared with drivers in other cars, except through the connected teammate graph in RQ1.
+  \item \textbf{Car--style fit is only partly separated.} Model (4) separates permanent style from car-specific style, but only through team switchers; with few switchers, $\omega_f^2$ and $\lambda_f^2$ are imprecise, and the CIs will show it.
+  \item \textbf{2026 is exploratory.} Brake and throttle traces also reflect energy harvesting, and one season gives little data, so 2026 results are reported descriptively with this caveat.
+  \item \textbf{Wet-weather results are exploratory} because of the small sample (see power).
 \end{itemize}
 
 %------------------------------------------------------------
