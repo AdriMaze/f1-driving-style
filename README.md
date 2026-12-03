@@ -17,10 +17,9 @@ The full project concept is in [docs/PROJECT_CONCEPT.md](docs/PROJECT_CONCEPT.md
 
 | Source | Coverage | Used for | Raw folder |
 |---|---|---|---|
-| [FastF1](https://docs.fastf1.dev) | 2018 onward | Lap/sector times, telemetry, tyres, weather (core source) | `data/raw/fastf1/` |
-| [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | 1950 onward | Results, standings, pit stops, teammate pairing | `data/raw/jolpica/` |
+| [TracingInsights](https://github.com/TracingInsights) | 2018 onward | Lap/sector times, per-lap telemetry, tyres, weather (core source; FastF1 data, no F1 TV account needed) | `data/raw/tracinginsights/` |
+| [Jolpica-F1](https://github.com/jolpica/jolpica-f1) | 2018 onward | Results, standings, pit stops, teammate pairing | `data/raw/jolpica/` |
 | [OpenF1](https://openf1.org) | 2023 onward | Cross-check for recent seasons, race control and penalties | `data/raw/openf1/` |
-| [TracingInsights 2026](https://github.com/TracingInsights/2026) | 2026 | Session telemetry for the 2026 stress test | `data/raw/tracinginsights/` |
 
 Data files are **not committed** to git. See [data/README.md](data/README.md).
 
@@ -31,7 +30,7 @@ Data files are **not committed** to git. See [data/README.md](data/README.md).
 │   ├── raw/            # untouched downloads, one sub-folder per source
 │   ├── interim/        # cleaned / merged, not yet model-ready
 │   ├── processed/      # final feature tables used for modelling
-│   └── cache/          # FastF1 HTTP cache
+│   └── fetching_pipeline.pdf  # how the data is fetched
 ├── docs/               # presentation and project concept
 ├── notebooks/          # exploration and analysis notebooks
 ├── reports/figures/    # exported plots
@@ -52,7 +51,7 @@ pip install -r requirements.txt
 ## Status
 
 - [x] Topic and data presentation (13 Nov 2026)
-- [ ] Data fetching
+- [x] Data fetching (Dec 2026; Abu Dhabi 2026 to add after 6 Dec)
 - [ ] Cleaning and teammate pairing
 - [ ] Style feature extraction
 - [ ] Modelling and evaluation

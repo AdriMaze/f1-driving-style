@@ -4,22 +4,20 @@ Data files are **not tracked by git** (see `.gitignore`). Only this folder layou
 
 ```
 data/
-├── raw/                 # exact copies of what each source returns, never edited by hand
-│   ├── fastf1/          # laps, telemetry, weather, tyres (2018+)
-│   ├── jolpica/         # results, standings, pit stops (1950+)
-│   ├── openf1/          # laps, race control, penalties (2023+)
-│   └── tracinginsights/ # 2026 session telemetry
+├── raw/                 # what each source returns, never edited by hand
+│   ├── tracinginsights/ # <season>/<event>/<session>/laps.parquet, telemetry.parquet (2018+)
+│   ├── jolpica/         # <season>/<endpoint>/page_<offset>.json: results, standings, pit stops (2018+)
+│   ├── openf1/          # <year>/<session_key>_<name>/<endpoint>.json: laps, race control, stints (2023+)
+│   └── coverage.csv     # one row per season, event and session (from coverage_report)
 ├── interim/             # cleaned and merged tables, teammate pairs
-├── processed/           # final feature tables used by the models
-└── cache/               # FastF1 HTTP cache (can be deleted at any time)
+└── processed/           # final feature tables used by the models
 ```
 
 ## Conventions
 
-- File format: **Parquet** for tables (fast, typed), raw JSON kept as-is for API dumps.
-- File naming: `<season>_<round>_<session>_<table>.parquet`, e.g. `2023_05_R_laps.parquet`.
+- File format: **Parquet** (zstd) for tables, raw JSON kept as-is for API dumps.
 - Session codes: `FP1`, `FP2`, `FP3`, `Q`, `SQ`, `S`, `R`.
-- Missing values: convert the text `"None"` to real nulls in the cleaning step, not in `raw/`.
+- Missing values: the text `"None"` written by TracingInsights is already turned into real nulls in the Parquet files.
 
 ## Fetching
 
